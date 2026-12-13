@@ -206,5 +206,398 @@ if(MOB){const _g=go;go=function(v){if(v=='profile'&&S.v!='profile')S.pt=null;_g(
 let _x=0;document.addEventListener('touchstart',e=>_x=e.touches[0].clientX);document.addEventListener('touchend',e=>{if(S.v!='landing')return;const d=e.changedTouches[0].clientX-_x;if(d<-50&&S.ob<2){S.ob++;render()}else if(d>50&&S.ob>0){S.ob--;render()}});
 {const _g2=go;go=function(v){if(v=='landing')S.ob=0;_g2(v)}}
 
+// ===== Bawsala Multi-Project Update =====
+
+const projectKey = 'bawsala_projects_v3';
+let projects = [];
+let selectedId = null;
+
+try {
+  const data = JSON.parse(
+    localStorage.getItem(projectKey) || '{}'
+  );
+  projects = Array.isArray(data.projects)
+    ? data.projects : [];
+  selectedId = data.selectedId || null;
+} catch (e) {}
+
+function persistProjects() {
+  try {
+    localStorage.setItem(projectKey, JSON.stringify({
+      projects, selectedId
+    }));
+  } catch (e) {
+    console.warn('Storage unavailable', e);
+  }
+}
+
+function safeText(value) {
+  return String(value).replace(/[&<>"']/g, c => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;'
+  })[c]);
+}
+
+function currentProject() {
+  return projects.find(p => p.id === selectedId);
+}
+
+function syncCurrentProject() {
+  const p = currentProject();
+  if (!p) return;
+  p.done = S.done;
+  p.step = S.step;
+  persistProjects();
+}
+
+function selectProject(id) {
+  const p = projects.find(x => x.id === id);
+  if (!p) return;
+
+  selectedId = p.id;
+  S.name = safeText(p.name);
+  S.type = p.type;
+  S.done = p.done;
+  S.step = p.step;
+  S.created = 1;
+  persistProjects();
+}
+
+function openSavedProject(id) {
+  syncCurrentProject();
+  selectProject(id);
+  go('roadmap');
+}
+
+function startNewProject() {
+  go('new');
+}
+
+const originalGo = go;
+
+go = function(v) {
+  if (v === 'new' && S.v !== 'new') {
+    syncCurrentProject();
+    S.name = '';
+    S.type = 'store';
+    S.wiz = 1;
+  } else if (S.v === 'new' && v !== 'gen') {
+    if (currentProject()) {
+      selectProject(selectedId);
+    } else {
+      S.created = 0;
+      S.done = 0;
+      S.step = 0;
+    }
+  } else if (S.v !== 'gen') {
+    syncCurrentProject();
+  }
+
+  originalGo(v);
+};
+
+// Validate project name
+
+function nextProjectName() {
+  const name = document.getElementById('pn').value.trim();
+
+  if (!name) {
+    toast('يرجى إدخال اسم المشروع');
+    return;
+  }
+
+  S.name = name;
+  S.wiz = 2;
+  render();
+}
+
+const originalNew = V.new;
+
+V.new = () => {
+  const name = S.name;
+  S.name = safeText(name);
+
+  try {
+    return originalNew()
+      .replace(
+        'S.name=pn.value||S.name;S.wiz=2;render()',
+        'nextProjectName()'
+      )
+      .replace(
+        'id="pn"',
+        'id="pn" placeholder="أدخل اسم مشروعك"'
+      );
+  } finally {
+    S.name = name;
+  }
+};
+
+// Create a separate project
+
+gen = function() {
+  if (S.v === 'gen') return;
+
+  const p = {
+    id: Date.now().toString(36) +
+        Math.random().toString(36).slice(2),
+    name: S.name.trim(),
+    type: S.type,
+    done: 0,
+    step: 0
+  };
+
+  projects.push(p);
+  selectProject(p.id);
+
+  go('gen');
+
+  setTimeout(() => {
+    if (S.v === 'gen') go('roadmap');
+  }, 2600);
+};
+
+// Save progress independently
+
+complete = function() {
+  if (S.done >= ST.length || S.step !== S.done) return;
+
+  S.done++;
+  S.step = Math.min(S.done, ST.length - 1);
+
+  syncCurrentProject();
+  toast('أحسنت! تم إكمال الخطوة');
+
+  if (S.done === ST.length) {
+    go('finish');
+  } else {
+    render();
+  }
+};
+
+const originalRender = render;
+
+render = function() {
+  if (['roadmap', 'step', 'finish'].includes(S.v)) {
+    syncCurrentProject();
+  }
+  originalRender();
+};
+
+// Project cards
+
+function projectCard(p) {
+  const progress = Math.round(
+    p.done / ST.length * 100
+  );
+
+  const type = T.find(t => t.k === p.type);
+
+  return `
+    <div class="card t"
+         onclick="openSavedProject('${p.id}')">
+
+      <div class="row">
+        ${type ? ic(type.i) : ''}
+        <div class="sp">
+          <b style="font-size:18px">
+            ${safeText(p.name)}
+          </b>
+          <div class="mut">
+            ${type ? type.n : ''}
+          </div>
+        </div>
+        <b style="color:var(--g);font-size:20px">
+          ${progress}%
+        </b>
+      </div>
+
+      <div class="bar">
+        <i style="width:${progress}%"></i>
+      </div>
+
+      <div class="row">
+        <span class="tag ${progress === 100 ? '' : 'd'}">
+          ${progress === 100 ? 'مكتمل' : 'قيد التنفيذ'}
+        </span>
+        <span class="sp"></span>
+        <span class="mut">
+          ${p.done}/${ST.length} خطوات
+        </span>
+      </div>
+    </div>`;
+}
+
+function projectGroup(completed) {
+  const list = projects.filter(
+    p => (p.done >= ST.length) === completed
+  );
+
+  return list.length
+    ? list.map(projectCard).join('')
+    : `<div class="card mut" style="text-align:center">
+        ${completed
+          ? 'لا توجد مشاريع مكتملة'
+          : 'لا توجد مشاريع قيد التنفيذ'}
+       </div>`;
+}
+
+// My Projects page
+
+V.projects = () => shell('projects', `
+  <div class="row">
+    <h1 class="sp">مشاريعي</h1>
+    <button class="pg" onclick="startNewProject()">
+      + مشروع جديد
+    </button>
+  </div>
+
+  <p class="mut" style="margin-top:8px">
+    تابع جميع مشاريعك وخرائط الطريق الخاصة بها.
+  </p>
+
+  <h2>قيد التنفيذ</h2>
+  ${projectGroup(false)}
+
+  <h2>المشاريع المكتملة</h2>
+  ${projectGroup(true)}
+`);
+
+// Dashboard statistics
+
+function projectStats() {
+  return {
+    total: projects.length,
+    active: projects.filter(
+      p => p.done < ST.length
+    ).length,
+    completed: projects.filter(
+      p => p.done >= ST.length
+    ).length,
+    done: projects.reduce(
+      (sum, p) => sum + p.done, 0
+    ),
+    remaining: projects.reduce(
+      (sum, p) => sum + ST.length - p.done, 0
+    )
+  };
+}
+
+const originalDash = V.dash;
+
+V.dash = () => {
+  const stats = projectStats();
+
+  const page = originalDash();
+
+  return page.replace(
+    /<h2>ملخص المشاريع<\/h2>[\s\S]*?(?=<div class="card t" style="margin-top:16px")/,
+    `
+    <h2>ملخص المشاريع</h2>
+    <div class="card">
+      <div class="row" style="text-align:center">
+        ${[
+          [stats.total, 'المشاريع'],
+          [stats.active, 'قيد التنفيذ'],
+          [stats.completed, 'مكتملة']
+        ].map(x => `
+          <div class="sp">
+            <b style="font-size:24px;color:var(--b)">
+              ${x[0]}
+            </b>
+            <div class="mut">${x[1]}</div>
+          </div>
+        `).join('')}
+      </div>
+
+      <div class="row"
+           style="text-align:center;margin-top:16px">
+        <div class="box sp">
+          <b style="color:var(--g)">${stats.done}</b>
+          <div class="mut">خطوات مكتملة</div>
+        </div>
+        <div class="box sp">
+          <b>${stats.remaining}</b>
+          <div class="mut">خطوات متبقية</div>
+        </div>
+      </div>
+
+      <button class="pl w" onclick="go('projects')">
+        عرض كل المشاريع
+      </button>
+    </div>
+    `
+  );
+};
+
+// Profile and support
+
+const originalPbody = pbody;
+
+pbody = function(t) {
+  if (t === 'projects') {
+    const stats = projectStats();
+
+    return `
+      <div class="card">
+        <h2 style="margin-top:0">مشاريعي</h2>
+
+        <div class="row" style="text-align:center">
+          ${[
+            ['نشطة', stats.active],
+            ['محفوظة', stats.total],
+            ['مكتملة', stats.completed]
+          ].map(x => `
+            <div class="box sp">
+              <b style="font-size:22px;color:var(--b)">
+                ${x[1]}
+              </b>
+              <div class="mut">${x[0]}</div>
+            </div>
+          `).join('')}
+        </div>
+
+        ${projects.map(projectCard).join('')}
+
+        <div class="col">
+          <button class="pl" onclick="go('projects')">
+            عرض كل المشاريع
+          </button>
+
+          <button class="pg" onclick="startNewProject()">
+            إنشاء مشروع جديد
+          </button>
+        </div>
+      </div>`;
+  }
+
+  return originalPbody(t);
+};
+
+// Update FAQ
+
+const faqIndex = FQ.findIndex(
+  q => q[0] === 'هل المعلومات الحالية رسمية؟'
+);
+
+if (faqIndex !== -1) {
+  FQ[faqIndex] = [
+    'ما مصادر المعلومات في بوصلة؟',
+    'تقدم بوصلة معلومات إرشادية مستندة إلى مصادر حكومية رسمية في المملكة العربية السعودية، مع إتاحة روابط الجهات المختصة للرجوع إليها والتحقق من أحدث المتطلبات.'
+  ];
+}
+
+// Restore saved projects
+
+if (projects.length) {
+  selectProject(
+    currentProject()?.id || projects[0].id
+  );
+}
+
+// ===== End Update =====
+
 render();
 </script></body></html>
