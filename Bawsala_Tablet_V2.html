@@ -212,23 +212,8 @@ const projectKey = 'bawsala_projects_v3';
 let projects = [];
 let selectedId = null;
 
-try {
-  const data = JSON.parse(
-    localStorage.getItem(projectKey) || '{}'
-  );
-  projects = Array.isArray(data.projects)
-    ? data.projects : [];
-  selectedId = data.selectedId || null;
-} catch (e) {}
-
 function persistProjects() {
-  try {
-    localStorage.setItem(projectKey, JSON.stringify({
-      projects, selectedId
-    }));
-  } catch (e) {
-    console.warn('Storage unavailable', e);
-  }
+  // Temporary session only
 }
 
 function safeText(value) {
@@ -426,6 +411,12 @@ function projectCard(p) {
         <span class="mut">
           ${p.done}/${ST.length} خطوات
         </span>
+       <button
+  onclick="event.stopPropagation();deleteProject('${p.id}')"
+  style="background:#FFF1F2;color:#B42318;
+  padding:6px 12px;font-size:13px;border-radius:8px">
+  حذف المشروع
+</button>
       </div>
     </div>`;
 }
@@ -595,6 +586,29 @@ if (projects.length) {
   selectProject(
     currentProject()?.id || projects[0].id
   );
+}
+  function deleteProject(id) {
+  if (!confirm('هل أنت متأكد من حذف المشروع؟')) {
+    return;
+  }
+
+  projects = projects.filter(p => p.id !== id);
+
+  if (selectedId === id) {
+    selectedId = null;
+
+    if (projects.length > 0) {
+      selectProject(projects[0].id);
+    } else {
+      S.created = 0;
+      S.name = '';
+      S.done = 0;
+      S.step = 0;
+    }
+  }
+
+  render();
+  toast('تم حذف المشروع بنجاح');
 }
 
 // ===== End Update =====
